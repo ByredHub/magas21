@@ -1057,9 +1057,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not potential_nicks:
         return  # Никаких ников в сообщении - молчим
 
-    # Проверяем каждый найденный ник в базе
+    # Проверяем каждый найденный ник в базе - ТОЛЬКО точное совпадение
     for nick in potential_nicks:
-        results = bot_instance.find_user(nick)
+        nick_lower = nick.lower()
+        results = [u for u in bot_instance.find_user(nick) if u['nickname'].lower() == nick_lower]
         if results:
             # Нашли ник в базе - отвечаем найденным с API данными
             user = results[0]
