@@ -310,10 +310,14 @@ class School21BotCSV:
         return 0
 
     def _merge_approved(self):
-        # Добавляем одобренные локальные записи к данным из таблицы
         for user in self.approved_data:
-            exists = any(str(row.get('school21', '')).lower() == user['school21'].lower() for row in self.users_data)
-            if not exists:
+            existing = next((row for row in self.users_data if str(row.get('school21', '')).lower() == user['school21'].lower()), None)
+            if existing:
+                if user.get('telegram'):
+                    existing['telegram'] = user['telegram']
+                if user.get('Имя'):
+                    existing['Имя'] = user['Имя']
+            else:
                 self.users_data.append(user)
 
     def is_admin(self, user_id: int) -> bool:
