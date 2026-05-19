@@ -49,10 +49,9 @@ def save_json(filename, data):
 
 
 class School21BotCSV:
-    SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
     SPREADSHEET_ID = "1s4AKxMwLgjW9R8T27Q9zKSo6aPIMElgD8hP-BZBQNGQ"
-    CREDENTIALS_FILE = "credentials.json"
     SCHOOL21_API_BASE = "https://platform.21-school.ru/services/21-school/api/v1"
+    SHEETS_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyjGNnJYALgEkA4a8FH3Mh0e2LxiKCbHRw7WJQiLPf2R8j7fS0hLYG5wVpgvdgkYXxatg/exec"
 
     def __init__(self):
         self.bot_token = os.getenv('TELEGRAM_BOT_TOKEN')
@@ -60,12 +59,10 @@ class School21BotCSV:
         self.school21_token = os.getenv('SCHOOL21_API_TOKEN')
         self.school21_username = os.getenv('SCHOOL21_USERNAME')
         self.school21_password = os.getenv('SCHOOL21_PASSWORD')
+        self.webhook_url = os.getenv('SHEETS_WEBHOOK_URL', self.SHEETS_WEBHOOK_URL)
         self.users_data = []
         self.approved_data = load_json(APPROVED_FILE)
         self.pending_data = load_json(PENDING_FILE)
-        self.gc = None
-        self.sheet = None
-        self._init_google_sheets()
         self._download_and_load()
         self._merge_approved()
         self._ensure_school21_token()
@@ -211,66 +208,30 @@ class School21BotCSV:
         """Найти где сидит пользователь (API кластеров требует спец. доступ)"""
         return None  # Временно недоступно (403 Forbidden)
 
-    def _init_google_sheets(self):
-        """Инициализация Google Sheets API для записи"""
-        if not GSPREAD_AVAILABLE:
-            return
-        if not os.path.exists(self.CREDENTIALS_FILE):
-            logger.warning(f"{self.CREDENTIALS_FILE} не найден. Запись в таблицу недоступна.")
-            return
+    def _call_webhook(self, payload: dict) -> bool:
         try:
-            creds = Credentials.from_service_account_file(
-                self.CREDENTIALS_FILE, scopes=self.SCOPES
+            data = json.dumps(payload).encode('utf-8')
+            req = urllib.request.Request(
+                self.webhook_url,
+                data=data,
+                headers={'Content-Type': 'application/json'},
+                method='POST'
             )
-            self.gc = gspread.authorize(creds)
-            self.sheet = self.gc.open_by_key(self.SPREADSHEET_ID).sheet1
-            logger.info("Google Sheets API подключен для записи")
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                result = json.loads(resp.read().decode('utf-8'))
+                return result.get('status') == 'ok'
         except Exception as e:
-            logger.error(f"Ошибка подключения к Google Sheets API: {e}")
+            logger.error(f"Webhook error: {e}")
+            return False
 
     def append_to_sheet(self, school21: str, telegram: str, name: str) -> bool:
-        """Добавить новую строку в таблицу"""
-        if not self.sheet:
-            logger.warning("Google Sheets не подключен, запись невозможна")
-            return False
-        try:
-            # Форматируем telegram как ссылку
-            tg_link = f"https://t.me/{telegram.replace('@', '')}" if telegram else ""
-            self.sheet.append_row([school21, tg_link, name])
-            logger.info(f"Добавлена строка в таблицу: {school21}")
-            return True
-        except Exception as e:
-            logger.error(f"Ошибка записи в таблицу: {e}")
-            return False
+        tg_link = f"https://t.me/{telegram.replace('@', '')}" if telegram else ""
+        return self._call_webhook({'action': 'append', 'school21': school21, 'telegram': tg_link, 'name': name})
 
     def update_sheet_row(self, school21: str, field: str, new_value: str) -> bool:
-        """Обновить строку в таблице по нику"""
-        if not self.sheet:
-            logger.warning("Google Sheets не подключен, обновление невозможно")
-            return False
-        try:
-            # Находим строку по нику (колонка A)
-            cell = self.sheet.find(school21, in_column=1)
-            if not cell:
-                logger.warning(f"Ник {school21} не найден в таблице для обновления")
-                return False
-
-            # Определяем колонку для обновления
-            if field == 'telegram':
-                # Форматируем как ссылку
-                new_value = f"https://t.me/{new_value.replace('@', '')}" if new_value else ""
-                col = 2  # Колонка B - telegram
-            elif field == 'name':
-                col = 3  # Колонка C - имя
-            else:
-                return False
-
-            self.sheet.update_cell(cell.row, col, new_value)
-            logger.info(f"Обновлена строка {cell.row} в таблице: {school21} - {field}")
-            return True
-        except Exception as e:
-            logger.error(f"Ошибка обновления в таблице: {e}")
-            return False
+        if field == 'telegram':
+            new_value = f"https://t.me/{new_value.replace('@', '')}" if new_value else ""
+        return self._call_webhook({'action': 'update', 'school21': school21, 'field': field, 'value': new_value})
 
     def _download_csv(self):
         try:
