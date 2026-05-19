@@ -1,0 +1,38 @@
+# Environment variables
+.env
+.env.local
+
+# Google credentials
+credentials.json
+*.json.key
+service-account*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Runtime bot state (создаётся на сервере)
+pending.json
+approved.json
